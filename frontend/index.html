@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESQ AI — Agentic Disaster Assessment & Emergency Response</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32">
+            <circle cx="18" cy="18" r="16" fill="none" stroke="#00e5ff" stroke-width="2" />
+            <circle cx="18" cy="18" r="9" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="3 2" />
+            <circle cx="18" cy="18" r="3" fill="#ff4757" />
+            <line x1="18" y1="2" x2="18" y2="8" stroke="#00e5ff" stroke-width="2" />
+            <line x1="18" y1="28" x2="18" y2="34" stroke="#00e5ff" stroke-width="2" />
+            <line x1="2" y1="18" x2="8" y2="18" stroke="#00e5ff" stroke-width="2" />
+            <line x1="28" y1="18" x2="34" y2="18" stroke="#00e5ff" stroke-width="2" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            RESQ AI <span class="badge-isro">ISRO DMSP ALIGNED</span>
+          </div>
+          <div class="brand-subtitle">Agentic AI Disaster Assessment, Photogrammetric Georeferencing &amp; Response Command</div>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <label class="control-label" for="scenarioSelect">Disaster Sector</label>
+        <select id="scenarioSelect" class="select-input"></select>
+        <button id="btnRunAgents" class="btn btn-primary">Run 5-Agent Pipeline</button>
+        <button id="btnExportGeoJSON" class="btn btn-secondary">Export GeoJSON</button>
+        <button id="btnExportCSV" class="btn btn-secondary">Export CSV</button>
+      </div>
+    </header>
+
+    <!-- Live KPI Strip -->
+    <section class="kpi-strip" aria-label="Operational Telemetry">
+      <div class="kpi-card">
+        <div class="kpi-label">Georef Mean Error (MPE)</div>
+        <div class="kpi-value-row">
+          <span id="kpiMpe" class="kpi-value">--</span>
+          <span id="kpiMpeBadge" class="pill pill-pass">--</span>
+        </div>
+        <div id="kpiMpeSub" class="kpi-sub">Target &le; 10.0 m</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Life-Risk &amp; Critical Assets</div>
+        <div class="kpi-value-row">
+          <span id="kpiCritical" class="kpi-value">--</span>
+          <span class="pill pill-crit">PRIORITY</span>
+        </div>
+        <div id="kpiCriticalSub" class="kpi-sub">Multimodal UAV + Satellite</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Edge Vision Pipeline</div>
+        <div class="kpi-value-row">
+          <span id="kpiFps" class="kpi-value">38.4 FPS</span>
+          <span class="pill pill-cyan">EDGE GPU</span>
+        </div>
+        <div id="kpiFpsSub" class="kpi-sub">TensorRT FP16 (Jetson Orin NX)</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Corridors &amp; Accessibility</div>
+        <div class="kpi-value-row">
+          <span id="kpiRoads" class="kpi-value">--</span>
+          <span id="kpiRoadsBadge" class="pill pill-warn">--</span>
+        </div>
+        <div id="kpiRoadsSub" class="kpi-sub">Dijkstra Live Road Graph</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-label">Dispatched Missions</div>
+        <div class="kpi-value-row">
+          <span id="kpiMissions" class="kpi-value">--</span>
+          <span id="kpiEtaBadge" class="pill pill-cyan">--</span>
+        </div>
+        <div id="kpiMissionsSub" class="kpi-sub">5-Agent Orchestrated Plan</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tab-bar" role="tablist">
+      <button class="tab-btn active" data-tab="overview">1. Command Map &amp; Overview</button>
+      <button class="tab-btn" data-tab="vision">2. Drone &amp; Satellite Vision</button>
+      <button class="tab-btn" data-tab="georef">3. Georeferencing (&le;10m Lab)</button>
+      <button class="tab-btn" data-tab="agents">4. Five AI Agents Console</button>
+      <button class="tab-btn" data-tab="planning">5. Emergency Planning &amp; Routes</button>
+    </nav>
+
+    <!-- TAB 1: Command Map & Overview -->
+    <main class="tab-content active" id="tab-overview">
+      <div class="grid-overview">
+        <section class="panel map-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Tactical GPS Operations Map</h2>
+              <p id="mapSubtitle" class="panel-sub">Georeferenced detections, UAV footprint, road accessibility &amp; response corridors</p>
+            </div>
+            <div class="map-toolbar">
+              <button id="btnMapModeVector" class="btn-chip active">Tactical GIS (Offline-Ready)</button>
+              <button id="btnMapModeLeaflet" class="btn-chip">Satellite Tiles (Online)</button>
+              <button id="btnMapReset" class="btn-chip">Reset View</button>
+            </div>
+          </div>
+
+          <div class="layer-toggles">
+            <label><input type="checkbox" id="lyrFootprint" checked /> UAV Footprint</label>
+            <label><input type="checkbox" id="lyrSectors" checked /> Priority Sectors</label>
+            <label><input type="checkbox" id="lyrRoads" checked /> Road Network</label>
+            <label><input type="checkbox" id="lyrDetections" checked /> Detections</label>
+            <label><input type="checkbox" id="lyrRoutes" checked /> Dispatch Routes</label>
+          </div>
+
+          <div class="map-container-wrap">
+            <canvas id="tacticalMapCanvas" width="900" height="540"></canvas>
+            <div id="leafletMapDiv" class="leaflet-map hidden"></div>
+            <div id="mapTooltip" class="map-tooltip hidden"></div>
+          </div>
+
+          <div class="map-legend">
+            <span><i class="dot dot-person"></i> Person (Life Risk)</span>
+            <span><i class="dot dot-building"></i> Building</span>
+            <span><i class="dot dot-vehicle"></i> Vehicle</span>
+            <span><i class="dot dot-hazard"></i> Flood / Landslide</span>
+            <span><i class="line line-clear"></i> Clear Road</span>
+            <span><i class="line line-blocked"></i> Severed / Flooded</span>
+            <span><i class="line line-route"></i> Active Dispatch</span>
+          </div>
+        </section>
+
+        <aside class="overview-side">
+          <section class="panel">
+            <div class="panel-header">
+              <h2>Sector Triage Ranking</h2>
+              <span class="pill pill-warn">Agent 4</span>
+            </div>
+            <div id="overviewSectorList" class="stack-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-header">
+              <h2>Explainable Action Plan</h2>
+              <span class="pill pill-cyan">Agent 5</span>
+            </div>
+            <div id="overviewDispatchList" class="stack-list"></div>
+          </section>
+        </aside>
+      </div>
+
+      <!-- Compact 5-Agent Execution Strip -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>5-Agent Collaborative Pipeline Summary</h2>
+          <span id="pipelineTimingBadge" class="pill pill-pass">-- ms</span>
+        </div>
+        <div id="overviewAgentsStrip" class="agents-strip"></div>
+      </section>
+    </main>
+
+    <!-- TAB 2: Drone & Satellite Vision -->
+    <main class="tab-content" id="tab-vision">
+      <div class="grid-2col">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Annotated UAV Video Pipeline</h2>
+              <p class="panel-sub">Real-time object detection, bounding boxes &amp; embedded GNSS HUD</p>
+            </div>
+            <div class="video-controls">
+              <button id="btnPlayPause" class="btn btn-primary btn-sm">Play Stream</button>
+              <span id="frameLabel" class="mono-tag">Frame 01 / 24</span>
+            </div>
+          </div>
+          <div class="media-frame">
+            <img id="uavFrameImg" alt="Annotated UAV aerial frame" />
+          </div>
+          <div class="scrubber-row">
+            <input type="range" id="uavScrubber" min="0" max="23" value="0" />
+          </div>
+          <div class="edge-stats-bar">
+            <span>Pipeline: <strong>YOLOv8-Nano / TensorRT FP16</strong></span>
+            <span>Target Hardware: <strong>Jetson Orin NX (Edge GPU)</strong></span>
+            <span>Throughput: <strong>38.4 FPS (26 ms/frame)</strong></span>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>ISRO Multimodal Satellite Fusion</h2>
+              <p class="panel-sub">Multi-temporal Optical, Cloud-Free EOS-04 SAR &amp; Hyperspectral VNIR</p>
+            </div>
+          </div>
+          <div class="sat-tabs">
+            <button class="btn-chip sat-btn active" data-layer="post">Post-Disaster Optical</button>
+            <button class="btn-chip sat-btn" data-layer="pre">Pre-Disaster Baseline</button>
+            <button class="btn-chip sat-btn" data-layer="sar">EOS-04 C-Band SAR</button>
+            <button class="btn-chip sat-btn" data-layer="hyperspectral">Hyperspectral VNIR</button>
+          </div>
+          <div class="media-frame">
+            <img id="satLayerImg" alt="ISRO multimodal satellite view" />
+          </div>
+          <div id="satMetaNote" class="edge-stats-bar"></div>
+        </section>
+      </div>
+
+      <!-- Custom Image Upload CV Inference -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Custom Drone / Satellite Image CV Analyzer</h2>
+            <p class="panel-sub">Upload real post-disaster imagery (and optional pre-disaster image) to run NumPy/Pillow object &amp; damage detection + WGS84 georeferencing</p>
+          </div>
+        </div>
+        <form id="uploadForm" class="upload-bar">
+          <div class="upload-field">
+            <label for="uploadPost">Post-Disaster Image (Required)</label>
+            <input type="file" id="uploadPost" accept="image/*" required />
+          </div>
+          <div class="upload-field">
+            <label for="uploadPre">Pre-Disaster Image (Optional Change-Diff)</label>
+            <input type="file" id="uploadPre" accept="image/*" />
+          </div>
+          <div class="upload-field">
+            <label for="uploadSensor">Sensor Profile</label>
+            <select id="uploadSensor" class="select-input">
+              <option value="UAV-RGB">UAV-RGB</option>
+              <option value="Cartosat-3-Optical">Cartosat-3-Optical</option>
+              <option value="EOS-04-SAR">EOS-04-SAR</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary">Run CV Detection</button>
+        </form>
+        <div id="uploadResultsArea" class="upload-results hidden">
+          <div class="media-frame">
+            <img id="uploadAnnotatedImg" alt="Uploaded annotated CV output" />
+          </div>
+          <div>
+            <div id="uploadSummaryBox" class="kpi-sub-box"></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Class</th><th>Severity</th><th>Conf</th><th>Est. Lat, Lon</th></tr>
+                </thead>
+                <tbody id="uploadDetBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full Detection Records Table -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Georeferenced Detection Records</h2>
+          <div class="map-toolbar">
+            <span id="detCountLabel" class="mono-tag">0 records</span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th><th>Sensor</th><th>Class</th><th>Severity</th><th>Conf</th>
+                <th>BBox (px)</th><th>Est. Lat, Lon</th><th>Error (m)</th><th>Observation</th>
+              </tr>
+            </thead>
+            <tbody id="detectionsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 3: Georeferencing & 10m Accuracy Lab -->
+    <main class="tab-content" id="tab-georef">
+      <div class="grid-2col">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>UAV Photogrammetry &amp; Calibration Controls</h2>
+              <p class="panel-sub">Test GNSS, gimbal pitch/yaw &amp; AGL altitude impact on target &le;10m Mean Positional Error</p>
+            </div>
+            <button id="btnResetCalib" class="btn btn-secondary btn-sm">Reset Nominal</button>
+          </div>
+
+          <div class="slider-group">
+            <label>UAV Altitude AGL: <strong id="valAlt">155 m</strong></label>
+            <input type="range" id="sldAlt" min="60" max="320" step="5" value="155" />
+          </div>
+          <div class="slider-group">
+            <label>GNSS East Bias: <strong id="valGnssE">0.0 m</strong></label>
+            <input type="range" id="sldGnssE" min="-15" max="15" step="0.5" value="0" />
+          </div>
+          <div class="slider-group">
+            <label>GNSS North Bias: <strong id="valGnssN">0.0 m</strong></label>
+            <input type="range" id="sldGnssN" min="-15" max="15" step="0.5" value="0" />
+          </div>
+          <div class="slider-group">
+            <label>Gimbal Pitch Bias: <strong id="valPitchBias">0.0&deg;</strong></label>
+            <input type="range" id="sldPitchBias" min="-8" max="8" step="0.2" value="0" />
+          </div>
+          <div class="slider-group">
+            <label>Gimbal Yaw Bias: <strong id="valYawBias">0.0&deg;</strong></label>
+            <input type="range" id="sldYawBias" min="-10" max="10" step="0.5" value="0" />
+          </div>
+
+          <div id="georefMetricsGrid" class="mini-metrics"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Positional Error Evaluation vs 10m Target</h2>
+              <p class="panel-sub">Ground-plane residual vectors (Estimated vs Ground-Truth WGS84)</p>
+            </div>
+            <span id="georefPassBadge" class="pill pill-pass">--</span>
+          </div>
+          <canvas id="georefScatterCanvas" width="520" height="320"></canvas>
+          <div id="intrinsicsReadout" class="edge-stats-bar"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Per-Detection Photogrammetric Residuals</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th><th>Class</th><th>Severity</th><th>True Lat, Lon</th><th>Estimated Lat, Lon</th><th>Positional Error (m)</th><th>10m Target</th>
+              </tr>
+            </thead>
+            <tbody id="georefTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 4: Five AI Agents Console -->
+    <main class="tab-content" id="tab-agents">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Agentic AI Architecture (5 Specialized Collaborative Agents)</h2>
+            <p class="panel-sub">Sequential blackboard reasoning with structured inter-agent handoffs</p>
+          </div>
+          <button id="btnRerunAgentsTab" class="btn btn-primary btn-sm">Re-Execute Agents</button>
+        </div>
+        <div id="agentsFullCards" class="agents-full-grid"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Inter-Agent Message Bus Log</h2>
+        </div>
+        <div id="agentMessageLog" class="message-timeline"></div>
+      </section>
+    </main>
+
+    <!-- TAB 5: Emergency Planning & Routes -->
+    <main class="tab-content" id="tab-planning">
+      <div class="grid-2col">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Dynamic Road Blockage Simulator</h2>
+              <p class="panel-sub">Click to toggle secondary road closures and trigger live 5-agent re-routing</p>
+            </div>
+            <button id="btnClearBlocked" class="btn btn-secondary btn-sm">Restore Nominal Roads</button>
+          </div>
+          <div id="roadSimulatorList" class="road-sim-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Explainable Sector Prioritisation</h2>
+              <p class="panel-sub">4-Factor Triage Breakdown (Life Safety, Hazard, Population, Isolation)</p>
+            </div>
+          </div>
+          <div id="priorityBreakdownList" class="stack-list"></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Resource Deployment &amp; Accessible Route Plan</h2>
+            <p class="panel-sub">Recommended units, origins, accessible corridors, ETAs &amp; hospital links</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Mission</th><th>Priority</th><th>Target Sector</th><th>Resource Unit</th>
+                <th>Origin</th><th>Route / Mode</th><th>Dist / ETA</th><th>Explainable Recommendation</th>
+              </tr>
+            </thead>
+            <tbody id="dispatchTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
